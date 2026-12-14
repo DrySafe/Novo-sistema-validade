@@ -117,8 +117,8 @@ body.dark .vs-band-7, body.dark .vs-band-VENC { color: #ffb2ba; background: #462
 .access-choices legend { padding: 0 6px; font-weight: 650; font-size: 13px; }
 .access-choices label { display: flex; align-items: center; gap: 10px; min-height: 44px; font-size: 13px; }
 .access-choices input[type=checkbox] { width: 20px; min-height: 20px; flex-shrink: 0; }
-.access-members details, .access-dialog details { border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin: 12px 0; }
-.access-members summary, .access-dialog summary { cursor: pointer; font-weight: 650; font-size: 14px; overflow-wrap: anywhere; }
+.access-create, .access-dialog details { border: 1px solid var(--border); border-radius: 10px; padding: 14px; margin: 12px 0; }
+.access-create summary, .access-dialog summary { cursor: pointer; font-weight: 650; font-size: 14px; overflow-wrap: anywhere; }
 .access-dialog ul { padding: 0 20px; }
 .access-profile-actions { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
 .vs-dialog .modal-header > h2 { min-width: 0; overflow-wrap: anywhere; font-size: 18px; }
@@ -186,6 +186,64 @@ body:has(#app-screen:not(.hidden)) .public-footer { display: none; }
 .vs-lot-urgent { display:block; font-size:12px; line-height:1.5; }
 .vs-expiry-band { color:var(--text-muted); font-size:11px; }
 .entry-company-codes { display:grid;grid-template-columns:1fr 1fr;gap:12px; }
-.access-member-actions { display:flex;gap:8px;flex-wrap:wrap;margin:8px 0 20px; }
-.access-delete-button { color:var(--danger);border-color:var(--danger); }
 @media(max-width:420px){.entry-company-codes{grid-template-columns:1fr;}}
+
+/* Diretório de usuários */
+.access-dialog { width:min(94vw,1200px); }
+.access-members { container-type:inline-size; font-size:14px; }
+.member-tabs, .member-filters, .access-member-actions { display:flex; align-items:center; gap:12px; }
+.member-tabs { border-bottom:1px solid var(--border); gap:20px; }
+.member-tabs .btn { background:transparent; border:0; border-bottom:3px solid transparent; border-radius:0; padding-inline:2px; color:var(--text-muted); }
+.member-tabs b { border-radius:20px; padding:2px 8px; background:var(--surface-panel); }
+.member-tabs [aria-pressed=true] { border-color:var(--primary); color:var(--primary); }
+.member-tabs [aria-pressed=true] b { background:var(--primary-light); }
+.member-filters { margin:18px 0; }
+.member-filters input { flex:1; }
+.member-filters select { width:23%; }
+.access-members table { width:100%; table-layout:fixed; border-spacing:0; background:var(--surface); border:1px solid var(--border); border-radius:13px; }
+.access-members :is(th,td) { padding:12px; text-align:left; overflow-wrap:anywhere; }
+.access-members th { background:var(--surface-panel); color:var(--text-muted); font-size:13px; }
+.access-members th:first-child { border-radius:12px 0 0; width:29%; }
+.access-members th:first-child::after { content:' ↑'; }
+.access-members th:nth-child(2) { width:16%; }
+.access-members th:nth-child(3) { width:148px; }
+.access-members th:last-child { border-radius:0 12px 0 0; text-align:right; width:166px; }
+.access-members td { border-top:1px solid var(--border); }
+.access-members td:first-child div { display:flex; align-items:center; gap:12px; font-weight:600; }
+.access-members td:first-child span { flex:none; display:grid; place-items:center; width:36px; height:36px; border-radius:50%; font-size:13px; background:var(--primary-light); color:var(--primary); }
+.access-members td:nth-child(2), .access-members [role=status] { color:var(--text-muted); }
+.access-members [role=status] { margin-top:14px; font-size:13px; }
+.access-members td:nth-child(3) span { display:inline-block; border-radius:6px; padding:5px 9px; font-size:13px; font-weight:600; }
+.member-funcionario { color:#25568a; background:#e3effc; }
+.member-loja_admin { color:#684195; background:#f0e7fc; }
+.member-gestor { color:var(--primary); background:var(--primary-light); }
+.dark .member-funcionario { color:#b4d9fa; background:#203749; }
+.dark .member-loja_admin { color:#d5c0ff; background:#342e50; }
+.access-member-actions { position:relative; justify-content:flex-end; gap:4px; }
+.access-member-actions .btn { padding:8px; min-width:44px; }
+.access-member-actions [aria-expanded] { border-color:transparent; color:var(--text-muted); }
+.access-member-actions .access-delete-button { position:absolute; top:100%; right:0; z-index:2; white-space:nowrap; color:var(--danger); box-shadow:var(--shadow-md); }
+.access-members tr:last-child .access-delete-button { top:auto; bottom:100%; }
+@container (max-width:850px) {
+ .member-filters { flex-wrap:wrap; gap:8px; }
+ .member-filters input { flex-basis:100%; }
+ .member-filters select { flex:1; padding-inline:6px; font-size:14px; }
+ .access-members table, .access-members tbody { display:block; }
+ .access-members thead { position:absolute; clip-path:inset(50%); width:1px; height:1px; overflow:hidden; }
+ .access-members tbody tr { display:grid; grid-template-columns:minmax(0,1fr) auto; padding:14px 10px; gap:6px; }
+ .access-members tr+tr { border-top:1px solid var(--border); }
+ .access-members td { padding:0; border:none; }
+ .access-members td:first-child div { position:relative; padding-left:44px; }
+ .access-members td:first-child span { position:absolute; left:0; top:0; }
+ .access-members td:nth-child(2) { padding-left:44px; font-size:13px; }
+ .access-members td:nth-child(3), .access-members td:nth-child(4) { grid-column:1/-1; }
+ .access-members td:nth-child(4)::before { content:'Lojas · '; color:var(--text-muted); }
+ .access-members td:last-child { grid-area:1/2/3/3; }
+ .access-member-actions .btn:has(span) { font-size:0; gap:0; }
+ .access-member-actions .btn span { font-size:19px; }
+}
+.access-create > p { margin:12px 0; font-size:14px; color:var(--text-muted); }
+.member-filters input::placeholder { color:var(--text-muted); }
+.access-members tr:nth-child(4n+2) td:first-child span { background:light-dark(#fce9ef,#453645); color:light-dark(#8a3658,#ffc1d4); }
+.access-members tr:nth-child(4n+3) td:first-child span { background:light-dark(#f0e7fc,#393453); color:light-dark(#684195,#d1c5ff); }
+.access-members tr:nth-child(4n) td:first-child span { background:light-dark(#e3effc,#23415a); color:light-dark(#25568a,#a7daff); }

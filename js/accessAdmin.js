@@ -69,11 +69,11 @@ function roleFields(form,context,stores,allowed,current={}){
  return {stores:()=>role?.value==='gestor'?[]:stores(),validate:()=>{if(role?.value==='gestor'&&!confirm.checked)throw new Error('Confirme o acesso completo do novo Gestor.');},role:()=>role?.value||'funcionario',edits:()=>edits(),permissions:()=>['loja_admin','gestor'].includes(role?.value)?Object.fromEntries(Object.keys(labels).map(k=>[k,true])):allowed()};
 }
 export async function renderCompanyAccess(container, context, onSaved=async()=>{}) {
- container.replaceChildren(el('h2','Usuários, Gestores e permissões'));
+ container.replaceChildren(el('h2','Usuários cadastrados'));
  if(!canManagePeople(context)){container.append(el('p','Somente Gestor ou administrador de loja autorizado gerencia usuários.'));return;}
  context={...context,lojas:context.lojas.filter(l=>l.pode_administrar!==false)};
- container.append(el('p',isCompanyManager(context)?'Como Gestor, você cria lojas, outros Gestores, administradores e colaboradores da mesma empresa. Libere por loja quais administradores podem enviar alterações cadastrais para sua verificação.':'Você gerencia colaboradores nas suas lojas. Contas que também atendem lojas fora do seu alcance são gerenciadas pelo Gestor.'));
- const create=el('details');create.open=true;create.append(el('summary','Cadastrar usuário'));
+ const create=el('details');create.className='access-create';create.append(el('summary','Cadastrar usuário'));
+ create.append(el('p',isCompanyManager(context)?'Como Gestor, você cria lojas, outros Gestores, administradores e colaboradores da mesma empresa. Libere por loja quais administradores podem enviar alterações cadastrais para sua verificação.':'Você gerencia colaboradores nas suas lojas. Contas que também atendem lojas fora do seu alcance são gerenciadas pelo Gestor.'));
  const form=el('form'),name=field(form,'Nome completo'),login=field(form,'Login (sem e-mail)'),password=field(form,'Senha inicial','password');
  login.pattern='[a-z0-9][a-z0-9._-]{2,39}';login.minLength=3;login.maxLength=40;login.autocomplete='off';login.title='De 3 a 40 caracteres: letras minúsculas, números, ponto, hífen ou sublinhado.';login.addEventListener('input',()=>{login.value=login.value.toLowerCase();});
  password.minLength=6;password.maxLength=72;password.autocomplete='new-password';
@@ -95,25 +95,141 @@ export async function renderCompanyAccess(container, context, onSaved=async()=>{
  });
  form.append(el('p','Colaboradores sem liberações podem consultar as lojas permitidas. Login fixo; nenhum e-mail pessoal é necessário.'));
  create.append(form);container.append(create);
- const showRemoved=el('label'),toggleRemoved=el('input');toggleRemoved.type='checkbox';showRemoved.append(toggleRemoved,el('span',' Mostrar colaboradores excluídos'));container.append(showRemoved);
- const list=el('div');list.className='access-members';container.append(list);
- const removedVisibility=()=>list.querySelectorAll('[data-removed]').forEach(n=>n.hidden=!toggleRemoved.checked);toggleRemoved.onchange=removedVisibility;
+ const list=el('section');list.className='access-members';container.append(list);
  try{
-  const members=await authService.getEmployees();if(!container.isConnected)return;
-  if(!members.length)list.append(el('p','Nenhum usuário cadastrado nesta empresa.'));
-  for(const member of members){
-   const row=el('div'),detail=el('details');row.append(detail);
-   if(member.desativado_em){row.dataset.removed='true';row.hidden=!toggleRemoved.checked;detail.append(el('summary',member.nome+' · Excluído'),el('p','Acesso bloqueado. Histórico e autoria preservados.'));list.append(row);continue;}
-   detail.append(el('summary',member.nome+' · '+(member.login||'Conta existente')+' · '+(['gestor','empresa_admin'].includes(member.tipo_conta)?'Gestor':member.tipo_conta==='loja_admin'?'Administrador':'Colaborador')));
-   if(member.gerenciavel===false){detail.append(el('p',['gestor','empresa_admin'].includes(member.tipo_conta)?'Conta de Gestor protegida. Tem acesso a todas as lojas atuais e futuras da empresa; o próprio usuário altera seu nome e senha em Minha conta.':'Esta conta também atende lojas fora do seu alcance. Para preservar os acessos dessas lojas, a edição é feita pelo Gestor.'));list.append(row);continue;}
+  const members=await authService.getEmployees();
+  if(!list.isConnected)return;
+  if(!members.length)create.open=true;
+  renderDirectory(list,members,context,async()=>{
+   await renderCompanyAccess(container,context,onSaved);
+   await onSaved();
+  });
+ }catch(error){list.append(el('p',error.message));}
+}
+
+const profiles={funcionario:'Colaborador',loja_admin:'Administrador',gestor:'Gestor'};
+const profileOf=m=>['gestor','empresa_admin'].includes(m.tipo_conta)?'gestor':m.tipo_conta==='loja_admin'?'loja_admin':'funcionario';
+const normalize=value=>value.normalize('NFD').replace(/\p{M}/gu,'').toLowerCase().trim();
+
+function memberDialog(member,context,refresh,notice){
+ const modal=el('dialog'),header=el('div'),title=el('h2',notice?'Detalhes da conta':'Editar cadastro e acessos');
+ modal.className='vs-dialog';header.className='modal-header';
+ title.id='member-'+crypto.randomUUID();modal.setAttribute('aria-labelledby',title.id);
+ header.append(title,button('Fechar',()=>modal.close()));
+ modal.append(header,el('p',member.nome+' · '+(member.login||'Conta com e-mail')));
+ if(notice)modal.append(el('p',notice));
+ else{
    const edit=el('form'),memberName=field(edit,'Nome completo','text',member.nome),fixed=field(edit,'Login (não pode ser alterado)','text',member.login||'Conta com e-mail');fixed.readOnly=true;
    const assigned=choices(edit,'Lojas permitidas',context.lojas.map(l=>[l.id,l.nome]),member.lojas||[]),permitted=permissions(edit,member.liberacoes),roleEdit=roleFields(edit,context,assigned,permitted,member);
-   submit(edit,'Salvar papel e liberações',()=>{roleEdit.validate();return authService.savePerson(member.id,memberName.value,roleEdit.role(),roleEdit.stores(),roleEdit.permissions(),roleEdit.role()==='loja_admin'?roleEdit.edits():[]);},async()=>{await renderCompanyAccess(container,context,onSaved);await onSaved();});
+   submit(edit,'Salvar papel e liberações',()=>{roleEdit.validate();return authService.savePerson(member.id,memberName.value,roleEdit.role(),roleEdit.stores(),roleEdit.permissions(),roleEdit.role()==='loja_admin'?roleEdit.edits():[]);},async()=>{modal.close();await refresh();});
    edit.append(el('p',isCompanyManager(context)?'Desmarcar todas as lojas suspende o acesso. Alterar um administrador para colaborador remove sua autoridade administrativa.':'Desmarcar todas as lojas suspende o acesso. A reativação de uma conta sem lojas será feita pelo Gestor.'));
-   detail.append(edit);
-   const actions=el('div');actions.className='access-member-actions';actions.append(button('Editar cadastro e acessos',()=>{detail.open=true;memberName.focus();}));const remove=button('Excluir colaborador',()=>deleteEmployee(member,async()=>{await renderCompanyAccess(container,context,onSaved);await onSaved();}));remove.classList.add('access-delete-button');actions.append(remove);row.append(actions);list.append(row);
+
+   modal.append(edit);
+ }
+ document.body.append(modal);
+ modal.addEventListener('close',()=>modal.remove());
+ modal.showModal();
+}
+
+function memberActions(member,context,refresh){
+ const actions=el('div');actions.className='access-member-actions';
+ let notice='';
+ if(member.desativado_em)notice='Acesso bloqueado. Histórico e autoria preservados.';
+ else if(member.gerenciavel===false)notice=profileOf(member)==='gestor'
+  ?'Conta de Gestor protegida. Tem acesso a todas as lojas atuais e futuras da empresa. O próprio usuário altera seu nome e senha em Minha conta.'
+  :'Esta conta também atende lojas fora do seu alcance. A edição é feita pelo Gestor.';
+ const open=button(notice?'Ver detalhes':'Editar',()=>memberDialog(member,context,refresh,notice));
+ open.setAttribute('aria-label',open.textContent+' · '+member.nome);
+ actions.append(open);
+ if(notice)return actions;
+ const pencil=el('span','✎');pencil.setAttribute('aria-hidden','true');open.prepend(pencil);
+ const more=button('•••',()=>setOpen(remove.hidden));
+ more.setAttribute('aria-label','Mais ações de '+member.nome);
+ const remove=button('Excluir colaborador',()=>{
+  setOpen(false);more.focus();deleteEmployee(member,refresh);
+ });
+ remove.classList.add('access-delete-button');
+ function setOpen(show){
+  if(show)more.focus();
+  remove.hidden=!show;
+  more.setAttribute('aria-expanded',String(show));
+ }
+ setOpen(false);
+ remove.onmousedown=e=>e.preventDefault();
+ actions.onfocusout=e=>{if(!actions.contains(e.relatedTarget))setOpen(false);};
+ actions.onkeydown=e=>{
+  if(e.key==='Escape'&&!remove.hidden){
+   e.preventDefault();e.stopPropagation();setOpen(false);more.focus();
   }
- }catch(error){list.append(el('p',error.message));}
+ };
+ actions.append(more,remove);
+ return actions;
+}
+
+function memberRow(member,context,refresh){
+ const row=el('tr'),name=el('td'),avatar=el('span'),profile=profileOf(member);
+ const words=member.nome.trim().split(/\s+/);
+ avatar.textContent=(words[0].slice(0,1)+(words.length>1?words.at(-1)[0]:'')).toUpperCase();
+ avatar.setAttribute('aria-hidden','true');
+ const identity=el('div',member.nome);identity.prepend(avatar);name.append(identity);
+ const badge=el('span',profiles[profile]);badge.className='member-'+profile;
+ const role=el('td');role.append(badge);
+ const stores=context.lojas.filter(l=>member.lojas?.includes(l.id)).map(l=>l.nome);
+ const access=member.desativado_em?'Acesso bloqueado':profile==='gestor'?'Todas as lojas':stores.join(', ')||'Sem acesso';
+ const actions=el('td');actions.append(memberActions(member,context,refresh));
+ row.append(name,el('td',member.login||'Conta com e-mail'),role,el('td',access),actions);
+ return row;
+}
+
+function renderDirectory(list,members,context,refresh){
+ const tabs=el('div'),filters=el('div'),search=el('input');
+ tabs.className='member-tabs';filters.className='member-filters';
+ search.type='search';search.placeholder='Buscar por nome ou login';search.setAttribute('aria-label',search.placeholder);
+ function select(label,values){
+  const field=el('select');field.setAttribute('aria-label',label);
+  for(const [value,text] of [['',label],...values]){
+   const option=el('option',text);option.value=value;field.append(option);
+  }
+  return field;
+ }
+ const role=select('Todos os perfis',Object.entries(profiles));
+ const store=select('Todas as lojas',context.lojas.map(l=>[l.id,l.nome]));
+ filters.append(search,role,store);
+ const table=el('table'),head=table.createTHead().insertRow(),body=table.createTBody();
+ table.setAttribute('aria-label','Usuários da equipe');
+ for(const label of ['Nome','Login','Perfil','Lojas permitidas','Ações']){
+  const th=el('th',label);th.scope='col';head.append(th);
+ }
+ head.firstChild.setAttribute('aria-sort','ascending');
+ const count=el('p');count.setAttribute('role','status');
+ list.append(tabs,filters,table,count);
+ const groups=[[],[]];
+ for(const member of [...members].sort((a,b)=>a.nome.localeCompare(b.nome,'pt-BR'))){
+  groups[Number(Boolean(member.desativado_em))].push(member);
+ }
+ let active=0;
+ for(const [index,label] of ['Cadastrados','Excluídos'].entries()){
+  const tab=button(label,()=>{
+   if(active===index)return;
+   active=index;search.value=role.value=store.value='';draw();
+  });
+  tab.append(el('b',groups[index].length));tabs.append(tab);
+ }
+ function draw(){
+  [...tabs.children].forEach((tab,i)=>tab.setAttribute('aria-pressed',String(active===i)));
+  const term=normalize(search.value);
+  const visible=groups[active].filter(m=>
+   (!role.value||profileOf(m)===role.value)&&
+   (!store.value||profileOf(m)==='gestor'||m.lojas?.includes(store.value))&&
+   normalize(m.nome+' '+(m.login||'')).includes(term)
+  );
+  body.replaceChildren(...visible.map(m=>memberRow(m,context,refresh)));
+  table.hidden=!visible.length;
+  count.textContent=visible.length?visible.length+' de '+groups[active].length+(groups[active].length===1?' usuário':' usuários'):
+   groups[active].length?'Nenhum usuário encontrado com esses filtros.':active?'Nenhum usuário excluído.':'Nenhum usuário cadastrado.';
+ }
+ search.oninput=role.onchange=store.onchange=draw;
+ draw();
 }
 export async function openAccessAdmin(context, onSaved=async()=>{}) {
  if(!canManagePeople(context))return;
