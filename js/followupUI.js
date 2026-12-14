@@ -11,22 +11,33 @@ function submit(form,label,run,saved){const status=el('p');status.setAttribute('
 function logList(container,events,state){const details=el('details');details.append(el('summary','Histórico do acompanhamento ('+(events.length>100?'últimos 100 de ':'')+events.length+')'));const list=el('ol');for(const e of events.slice(-100).reverse())list.append(el('li',formatTimestamp(e.ocorrido_em)+' · '+auditLabel(e.acao)+' · '+e.usuario_nome+' · '+e.motivo+' · '+auditDetails(e,state)));if(!events.length)list.append(el('li','Nenhuma ação adicional registrada.'));details.append(list);container.append(details);}
 function taskForm(loja,state,items,refresh,item){const d=modal('Planejar ação preventiva');d.append(el('p','Esta ação registra planejamento e resultado. Ela não altera saldo, preço ou movimentações.'));const f=el('form');
  const target=field(f,'Produto / registro','text',item?.id||'',[['','Ação geral da loja'],...items.map(i=>[i.id,i.produto_nome+' · '+i.lote_fisico+' · '+i.localizacao])]);
+ target.required=false;
+ const warning=el('p');f.append(warning);
+ target.onchange=()=>{
+  const existing=state.tarefas.find(t=>t.item_id===target.value&&isOpen(t));
+  warning.textContent=existing?'Já existe uma ação aberta para este registro. Confira antes de criar outra.':'';
+ };
+ target.onchange();
  const type=field(f,'Tipo de ação','text','Conferência',['Conferência','Exposição','Remanejamento','Desconto','Devolução','Outro'].map(t=>[t,t]));
  const title=field(f,'O que precisa ser feito?');title.maxLength=160;title.value=item?'Conferir '+item.produto_nome:'';
  const desc=field(f,'Orientações','textarea');desc.required=false;desc.maxLength=2000;
  const due=field(f,'Prazo','date',hojeBrasil());
  const owner=field(f,'Responsável','text',state.usuario_id,state.participantes.map(p=>[p.id,p.nome]));
  submit(f,'Criar ação',()=>api.task(loja,{item_id:target.value||null,tipo:type.value,titulo:title.value,descricao:desc.value,prazo:due.value,responsavel_id:owner.value}),async()=>{d.close();await refresh();});d.append(f);}
-function taskStatus(t,state,refresh){const d=modal('Atualizar ação — '+t.titulo);d.append(el('p','Concluir informa a execução da ação. Registre separadamente qualquer saída, correção ou preço nas opções atuais do produto.'));const f=el('form');const allowed=[['em_andamento','Em andamento'],['concluida','Concluída'],['impedida','Impedida'],...(state.gestor?[['cancelada','Cancelada']]:[])];const status=field(f,'Situação','text','em_andamento',allowed);const result=field(f,'Resultado / justificativa','textarea');result.minLength=10;result.maxLength=2000;submit(f,'Salvar resultado',()=>api.updateTask(t,status.value,result.value),async()=>{d.close();await refresh();});d.append(f);}
-export async function openItemFollow(item,profile,refresh){const d=modal('Acompanhamento — '+item.produto_nome);const body=el('div');d.append(body);
+function taskStatus(t,state,refresh,initial='em_andamento'){const d=modal('Atualizar ação — '+t.titulo);d.append(el('p','Concluir informa a execução da ação. Registre separadamente qualquer saída, correção ou preço nas opções atuais do produto.'));const f=el('form');const allowed=[['em_andamento','Em andamento'],['concluida','Concluída'],['impedida','Impedida'],...(state.gestor?[['cancelada','Cancelada']]:[])];const status=field(f,'Situação','text',initial,allowed);const result=field(f,'Resultado / justificativa','textarea');result.placeholder='Descreva o resultado ou a dificuldade em pelo menos 10 caracteres';result.minLength=10;result.maxLength=2000;submit(f,'Salvar resultado',()=>api.updateTask(t,status.value,result.value),async()=>{d.close();await refresh();});d.append(f);}
+export async function openItemFollow(item,profile,refresh,{returnToBoard=false}={}){const d=modal('Acompanhamento — '+item.produto_nome);const body=el('div');d.append(body);
+ const saved=async()=>{
+  if(!returnToBoard)return render();
+  d.close();await refresh();
+ };
  const render=async()=>{body.replaceChildren(el('p','Carregando…'));try{
  const state=await api.load(item.loja_id);body.replaceChildren(el('p','Saldo: '+item.quantidade+' un. · Lote físico: '+item.lote_fisico+' · Local: '+item.localizacao));
- if(state.pode_criar)body.append(btn('Planejar ação para este item',()=>taskForm(item.loja_id,state,[item],render,item)));
+ if(state.pode_criar)body.append(btn('Planejar ação para este item',()=>taskForm(item.loja_id,state,[item],saved,item)));
  if(permissionsFor(profile).movimentacao){const f=el('form');f.append(el('h3','Atualizar posição do registro inteiro'),el('p','Move a identificação de localização de todas as '+item.quantidade+' unidades deste registro, sem alterar a quantidade. Para mover apenas parte, registre uma ação de remanejamento e solicite a conferência à gestão.'));
  const position=field(f,'Nova posição','text','',[["","Selecione"],...state.posicoes.filter(p=>p.ativa).map(p=>[p.id,p.categoria+' · '+p.nome])]);const reason=field(f,'Motivo da mudança');reason.minLength=10;
  submit(f,'Atualizar posição',()=>api.move(item,position.value,reason.value),async()=>{d.close();await refresh();});body.append(f);}
- if(state.gestor){const cost=state.custos.find(c=>c.item_id===item.id);const f=el('form');f.append(el('h3','Custo unitário para indicadores'),el('p','Opcional. Não altera o preço de venda. Saídas anteriores sem custo histórico continuam sem valor financeiro calculado.'));const value=field(f,'Custo unitário (R$)','number',cost?.custo??'');value.min=0;value.step='0.0001';const reason=field(f,'Origem / justificativa do custo');reason.minLength=10;submit(f,'Salvar custo',()=>api.cost(item,Number(value.value),reason.value,cost?.versao||0),render);body.append(f);}
- for(const t of state.tarefas.filter(t=>t.item_id===item.id)){const row=el('div',undefined,'follow-card');row.append(el('strong',t.titulo),el('p',statusLabel(t.estado)+' · prazo '+formatDate(t.prazo)+' · '+(t.responsavel_nome||t.responsavel_id)));if(state.gestor||(t.responsavel_id===state.usuario_id&&!['concluida','cancelada'].includes(t.estado)))row.append(btn('Atualizar ação',()=>taskStatus(t,state,render)));body.append(row);}
+ if(state.gestor){const cost=state.custos.find(c=>c.item_id===item.id);const f=el('form');f.append(el('h3','Custo unitário para indicadores'),el('p','Opcional. Não altera o preço de venda. Saídas anteriores sem custo histórico continuam sem valor financeiro calculado.'));const value=field(f,'Custo unitário (R$)','number',cost?.custo??'');value.min=0;value.step='0.0001';const reason=field(f,'Origem / justificativa do custo');reason.minLength=10;submit(f,'Salvar custo',()=>api.cost(item,Number(value.value),reason.value,cost?.versao||0),saved);body.append(f);}
+ for(const t of state.tarefas.filter(t=>t.item_id===item.id)){const row=el('div',undefined,'follow-card');row.append(el('strong',t.titulo),el('p',statusLabel(t.estado)+' · prazo '+formatDate(t.prazo)+' · '+(t.responsavel_nome||t.responsavel_id)));if(state.gestor||(t.responsavel_id===state.usuario_id&&!['concluida','cancelada'].includes(t.estado)))row.append(btn('Atualizar ação',()=>taskStatus(t,state,saved)));body.append(row);}
  logList(body,state.eventos.filter(e=>e.item_id===item.id),state);
  }catch(e){body.replaceChildren(el('p',e.message));}};await render();}
 export async function fillEntryPositions(loja){const select=document.getElementById('entry-position');if(!select)return;select.replaceChildren();const legacy=el('option','Usar somente o Local acima');legacy.value='';select.append(legacy);const request=crypto.randomUUID();select.dataset.request=request;select.disabled=true;try{const positions=await api.positions(loja);if(select.dataset.loja!==loja||select.dataset.request!==request)return;for(const p of positions){const o=el('option',p.categoria+' · '+p.nome);o.value=p.id;select.append(o);}}catch{legacy.textContent='Sem posições disponíveis; usando o Local acima';}finally{if(select.dataset.loja===loja&&select.dataset.request===request)select.disabled=false;}}
@@ -37,11 +48,269 @@ function settings(loja,state,refresh){const d=modal('Posições e fila diária')
  for(const p of state.posicoes){const row=el('div',undefined,'follow-card');row.append(el('span',p.categoria+' · '+p.nome+' · '+(p.ativa?'Ativa':'Inativa')),btn(p.ativa?'Desativar':'Ativar',async()=>{try{await api.position(loja,p.nome,p.categoria,p.id,!p.ativa);d.close();await refresh();}catch(e){row.append(el('p',e.message));}}));d.append(row);}
  const cfg=el('form');cfg.append(el('h3','Janela complementar de acompanhamento'),el('p','Não altera as rodadas ou faixas atuais. A fila é calculada ao abrir; não envia notificações externas.'));const days=field(cfg,'Mostrar vencimentos até quantos dias?','number',state.config.dias_alerta);days.min=1;days.max=60;const cadence=field(cfg,'Repetir conferência complementar após quantos dias?','number',state.config.cadencia_dias);cadence.min=1;cadence.max=15;submit(cfg,'Salvar rotina',()=>api.config(loja,Number(days.value),Number(cadence.value)),async()=>{d.close();await refresh();});d.append(cfg);}
 export async function renderFollowup(snapshot,container,profile,refresh,loja,isCurrent=()=>true){container.className='';container.textContent='Carregando acompanhamento…';const state=await api.load(loja);if(!container.isConnected||!isCurrent())return;
- container.replaceChildren();const head=el('div',undefined,'follow-toolbar');head.append(el('h2','Rotina da loja'));if(state.pode_criar)head.append(btn('Nova ação',()=>taskForm(loja,state,snapshot.itens,refresh)));if(state.gestor)head.append(btn('Posições e rotina',()=>settings(loja,state,refresh)));container.append(head,el('p','Planeje ações e registre resultados. Os saldos, ciclos e movimentações continuam nas opções atuais.','entry-context'));
- const report=el('section',undefined,'follow-section');report.append(el('h3','Indicadores e relatórios'));const controls=el('div',undefined,'follow-toolbar');const today=hojeBrasil(),from=field(controls,'De','date',today.slice(0,8)+'01'),to=field(controls,'Até','date',today);report.append(controls);const metrics=el('div',undefined,'follow-metrics'),note=el('p',undefined,'entry-context');report.append(metrics,note);const error=el('p');error.setAttribute('role','alert');report.append(error);
- let drawComparison=()=>{};const draw=()=>{error.textContent='';if(!from.value||!to.value||from.value>to.value){error.textContent='Informe um período válido.';return;}const m=followupMetrics(snapshot.itens,state,from.value,to.value);metrics.replaceChildren();const labels=[['A vencer na janela',m.unidadesRisco+' un.'],['Vencidos com saldo',m.unidadesVencidas+' un.'],['Descarte de vencidos no período',m.descarteVencido+' un.'],['Ações concluídas',m.concluidas],['Concluídas no prazo',m.percentualPrazo===null?'Sem base':m.percentualPrazo.toFixed(1)+'%'],['Ações atrasadas hoje',m.atrasadas]];if(state.gestor)labels.push(['Descarte de vencidos com custo histórico',(typeof metricValue('custoDescarteVencido',m)==='number'?m.custoDescarteVencido.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):metricValue('custoDescarteVencido',m))]);for(const [label,value]of labels){const card=el('div',undefined,'follow-card');card.append(el('span',label),el('strong',String(value)));metrics.append(card);}const prev=previousPeriod(from.value,to.value);note.textContent='Risco é a posição atual. Saídas e conclusões usam o período selecionado; comparação com '+formatDate(prev.from)+' a '+formatDate(prev.to)+'. '+(state.gestor?m.semCustoRisco+' unidades em risco/vencidas sem custo; '+m.descarteSemCusto+' descartadas sem custo histórico. Valores são parciais.':'Valores de custo restritos à gestão.')+' Vendas informadas não comprovam perdas evitadas.';drawComparison();};
- from.onchange=to.onchange=draw;for(const [label,format]of [['Excel do acompanhamento','xlsx'],['PDF do acompanhamento','pdf']])controls.append(btn(label,()=>{try{if(!from.value||!to.value||from.value>to.value)throw new Error('Informe um período válido.');exportFollowup(snapshot.itens,state,from.value,to.value,format);}catch(e){error.textContent=e.message;}}));draw();
- const comparison=el('details');comparison.append(el('summary','Comparar com período anterior'));const table=el('table',undefined,'follow-table'),tbody=el('tbody');drawComparison=()=>{tbody.replaceChildren();for(const r of reportRows(snapshot.itens,state,from.value,to.value)){const tr=el('tr');tr.append(el('th',r.Indicador),el('td',String(r.Atual)),el('td',String(r.Anterior)));tbody.append(tr);}};drawComparison();table.append(tbody);comparison.append(el('p','Indicador · atual · período anterior. Valores monetários em reais; percentuais em %. Risco é posição atual.'),table);report.append(comparison);container.append(report);
- const work=el('section',undefined,'follow-section');work.append(el('h3','Ações com responsável e prazo'));const filter=field(work,'Mostrar ações','text','hoje',[['hoje','Vencem hoje ou estão atrasadas'],['abertas','Todas as abertas'],['minhas','Minhas ações abertas'],['concluidas','Concluídas'],['todas','Todas as ações']]);const tasks=el('div');work.append(tasks);let taskPage=0;const drawTasks=()=>{tasks.replaceChildren();const list=state.tarefas.filter(t=>filter.value==='todas'||filter.value==='concluidas'&&t.estado==='concluida'||!['concluida','cancelada'].includes(t.estado)&&(filter.value==='abertas'||filter.value==='hoje'&&t.prazo<=today||filter.value==='minhas'&&t.responsavel_id===state.usuario_id));const page=taskPage*25;for(const t of list.slice(page,page+25)){const item=snapshot.itens.find(i=>i.id===t.item_id);const row=el('article',undefined,'follow-card');row.append(el('strong',t.titulo),el('p',t.tipo+' · '+statusLabel(t.estado)+' · prazo '+formatDate(t.prazo)+' · '+(t.responsavel_nome||state.participantes.find(p=>p.id===t.responsavel_id)?.nome||t.responsavel_id)),el('p',item?item.produto_nome+' · '+item.lote_fisico+' · '+item.localizacao:'Ação geral da loja'),el('p',t.descricao),el('p',t.resultado));if(state.gestor||(t.responsavel_id===state.usuario_id&&!['concluida','cancelada'].includes(t.estado)))row.append(btn('Atualizar ação',()=>taskStatus(t,state,refresh)));tasks.append(row);}if(!list.length)tasks.append(el('p','Nenhuma ação neste filtro.'));const nav=el('div',undefined,'follow-toolbar');nav.append(el('span',list.length+' ações · página '+(taskPage+1)),btn('Anterior',()=>{taskPage=Math.max(0,taskPage-1);drawTasks();}),btn('Próxima',()=>{if((taskPage+1)*25<list.length){taskPage++;drawTasks();}}));tasks.append(nav);};filter.onchange=()=>{taskPage=0;drawTasks();};drawTasks();container.append(work);
- const suggested=el('section',undefined,'follow-section');suggested.append(el('h3','Produtos a conferir hoje'),el('p','Fila sugerida por validade, frequência complementar e pendências atuais. Crie uma ação para definir responsável e prazo.'));const queue=dailyQueue(snapshot.itens,state);let page=0;const list=el('div');suggested.append(list);const drawQueue=()=>{list.replaceChildren();for(const r of queue.slice(page*25,page*25+25)){const row=el('article',undefined,'follow-card');row.append(el('strong',r.item.produto_nome+' · '+r.item.quantidade+' un.'),el('p',r.item.lote_fisico+' · '+r.item.localizacao+' · '+formatDate(r.item.data_vencimento)),el('p',r.reason+(r.taskOpen?' · Já existe ação aberta':'')));row.append(btn('Ver acompanhamento',()=>openItemFollow(r.item,profile,refresh)));if(state.pode_criar&&!r.taskOpen)row.append(btn('Planejar ação',()=>taskForm(loja,state,snapshot.itens,refresh,r.item)));list.append(row);}if(!queue.length)list.append(el('p','Nenhum produto nesta fila.'));const nav=el('div',undefined,'follow-toolbar');nav.append(el('span',queue.length+' registros sugeridos · página '+(page+1)),btn('Anterior',()=>{page=Math.max(0,page-1);drawQueue();}),btn('Próxima',()=>{if((page+1)*25<queue.length){page++;drawQueue();}}));list.append(nav);};drawQueue();container.append(suggested);logList(container,state.eventos,state);
+ container.replaceChildren();
+ const report=el('section',undefined,'follow-section');
+ actionBoard(container,state,snapshot.itens,profile,refresh,loja,report);
+}
+
+function renderResults(report,items,state){
+ const today=hojeBrasil(),controls=el('div',undefined,'follow-toolbar');
+ const from=field(controls,'De','date',today.slice(0,8)+'01'),to=field(controls,'Até','date',today);
+ const metrics=el('div'),error=el('p'),comparison=el('details');
+ error.setAttribute('role','alert');
+ comparison.append(el('summary','Comparar com período anterior'));
+ const table=el('table',undefined,'follow-table'),head=table.createTHead().insertRow(),body=table.createTBody();
+ comparison.append(table);
+ report.append(el('h2','Resultados da loja'),controls,error,metrics,comparison);
+ logList(report,state.eventos,state);
+ const valid=()=>from.value&&to.value&&from.value<=to.value;
+ for(const [label,format] of [['Exportar Excel','xlsx'],['Exportar PDF','pdf']]){
+  controls.append(btn(label,()=>{
+   try{
+    error.textContent='';
+    if(!valid())throw new Error('Informe um período válido.');
+    exportFollowup(items,state,from.value,to.value,format);
+   }catch(e){error.textContent=e.message;}
+  }));
+ }
+ function compare(){
+  if(!comparison.open||!valid())return;
+  const prev=previousPeriod(from.value,to.value);
+  head.replaceChildren(el('th','Indicador'),el('th','Período selecionado'),el('th',formatDate(prev.from)+' a '+formatDate(prev.to)));
+  body.replaceChildren();
+  for(const r of reportRows(items,state,from.value,to.value)){
+   const row=body.insertRow();
+   row.append(el('th',r.Indicador),el('td',r.Atual),el('td',r.Anterior));
+  }
+ }
+ function cards(entries){
+  const group=el('div',undefined,'follow-metrics');
+  for(const [label,value] of entries){
+   const card=el('div',undefined,'follow-card');
+   card.append(el('span',label),el('strong',value));group.append(card);
+  }
+  return group;
+ }
+ function draw(){
+  metrics.replaceChildren();error.textContent='';comparison.hidden=!valid();
+  if(!valid()){error.textContent='Informe um período válido.';return;}
+  const m=followupMetrics(items,state,from.value,to.value);
+  metrics.append(el('h3','Ações concluídas no período'));
+  if(m.concluidas){
+   const progress=el('progress');
+   progress.max=m.concluidas;progress.value=m.noPrazo;
+   progress.setAttribute('aria-label','Ações concluídas no prazo');
+   metrics.append(progress,el('p',m.noPrazo+' de '+m.concluidas+' dentro do prazo ('+m.percentualPrazo.toLocaleString('pt-BR')+'%).'));
+  }else metrics.append(el('p','Nenhuma ação concluída neste período.'));
+  const movements=[['Descarte de vencidos',m.descarteVencido+' un.'],['Vendas informadas',m.vendasInformadas+' un.'],['Avarias',m.avarias+' un.']];
+  if(state.gestor){
+   const cost=metricValue('custoDescarteVencido',m);
+   movements.push(['Descarte de vencidos com custo histórico',typeof cost==='number'?cost.toLocaleString('pt-BR',{style:'currency',currency:'BRL'}):cost]);
+  }
+  metrics.append(el('h3','Movimentações no período'),cards(movements),
+   el('h3','Situação atual da loja'),cards([['A vencer em até '+(state.config?.dias_alerta??15)+' dias',m.unidadesRisco+' un.'],
+   ['Vencidos com saldo',m.unidadesVencidas+' un.'],['Ações atrasadas',m.atrasadas]]),
+   el('p','Estoque e atrasos mostram a posição atual, independentemente do período. '+(state.gestor?
+    m.semCustoRisco+' unidades em risco ou vencidas sem custo e '+m.descarteSemCusto+' descartadas sem custo histórico. Valores podem ser parciais.':
+    'Valores de custo restritos à gestão.')+' Vendas informadas não comprovam perdas evitadas.','action-intro'));
+  compare();
+ }
+ comparison.ontoggle=compare;
+ from.onchange=to.onchange=draw;
+ draw();
+}
+
+const isOpen=t=>!['concluida','cancelada'].includes(t.estado);
+const fold=value=>value.normalize('NFD').replace(/\p{M}/gu,'').trim().toLowerCase();
+function primary(label,run){
+ const b=btn(label,run);
+ b.className='btn btn-primary';
+ return b;
+}
+
+function productInfo(item){
+ const box=el('div',undefined,'action-product');
+ box.append(el('h3',item.produto_nome));
+ const list=el('dl');
+ for(const [label,value] of [['Local',item.localizacao],['Lote',item.lote_fisico],['Saldo',item.quantidade+' un.'],['Validade',formatDate(item.data_vencimento)]]){
+  list.append(el('dt',label),el('dd',value||'Não informado'));
+ }
+ box.append(list);
+ return box;
+}
+
+function taskControls(panel,t,state,refresh){
+ const update=(label,status)=>btn(label,()=>taskStatus(t,state,refresh,status));
+ if(!isOpen(t)){
+  if(state.gestor)panel.append(update('Reabrir ação','em_andamento'));
+  return;
+ }
+ if(!state.gestor&&t.responsavel_id!==state.usuario_id)return;
+ const actions=el('div',undefined,'action-buttons');
+ if(t.estado!=='em_andamento')actions.append(update(t.estado==='impedida'?'Retomar ação':'Iniciar ação','em_andamento'));
+ if(t.estado!=='impedida')actions.append(update('Informar impedimento','impedida'));
+ if(state.gestor)actions.append(update('Cancelar ação','cancelada'));
+ panel.append(primary('Registrar conclusão',()=>taskStatus(t,state,refresh,'concluida')),actions,
+  el('p','Concluir não altera o estoque. Registre saídas, correções e preços separadamente no produto.'));
+}
+
+function actionBoard(container,state,items,profile,refresh,loja,report){
+ const today=hojeBrasil(),queue=dailyQueue(items,state,today);
+ const byId=new Map(items.map(i=>[i.id,i]));
+ const people=new Map(state.participantes.map(p=>[p.id,p.nome]));
+ const mine=t=>t.responsavel_id===state.usuario_id;
+ const owner=t=>mine(t)?'Você':t.responsavel_nome||people.get(t.responsavel_id)||'Outro colaborador';
+ const tasks=[...state.tarefas].sort((a,b)=>a.prazo.localeCompare(b.prazo));
+ const openByItem=new Map();
+ for(const t of tasks)if(t.item_id&&isOpen(t)&&!openByItem.has(t.item_id))openByItem.set(t.item_id,t);
+ const taskFilters=[
+  ['Minhas abertas',t=>mine(t)&&isOpen(t)],
+  ['Atrasadas',t=>mine(t)&&isOpen(t)&&t.prazo<today,'red','◷'],
+  ['Para hoje',t=>mine(t)&&isOpen(t)&&t.prazo===today,'gold','▣'],
+  ['Próximas',t=>mine(t)&&isOpen(t)&&t.prazo>today,'blue','→'],
+  ['Concluídas',t=>mine(t)&&t.estado==='concluida','green','✓'],
+  ['Equipe · abertas',isOpen],
+  ['Equipe · hoje e atrasadas',t=>isOpen(t)&&t.prazo<=today],
+  ['Equipe · impedidas',t=>t.estado==='impedida'],
+  ['Equipe · concluídas',t=>t.estado==='concluida'],
+  ['Todas as ações',()=>true]
+ ];
+ const queueFilters=[['Todos os produtos',()=>true],['Sem ação aberta',r=>!r.taskOpen],['Com ação aberta',r=>r.taskOpen]];
+ const bar=el('div',undefined,'follow-toolbar');
+ bar.append(el('strong','Hoje · '+formatDate(today)));
+ const actions=el('div',undefined,'action-buttons');
+ if(state.gestor)actions.append(btn('Posições e rotina',()=>settings(loja,state,refresh)));
+ if(state.pode_criar)actions.append(primary('Nova ação',()=>taskForm(loja,state,items,refresh)));
+ bar.append(actions);
+ const tabs=el('div',undefined,'action-tabs'),stats=el('div',undefined,'action-stats');
+ const intro=el('p','Sugestões por validade e pendências. Planeje uma ação para definir responsável e prazo.','action-intro');
+ const grid=el('div',undefined,'action-grid'),left=el('section'),right=el('aside',undefined,'action-detail');
+ const heading=el('div',undefined,'follow-toolbar'),title=el('h2'),count=el('small');
+ count.setAttribute('role','status');heading.append(title,count);
+ const tools=el('div',undefined,'action-tools'),search=el('input'),filter=el('select');
+ search.type='search';search.placeholder='Buscar produto ou lote';search.setAttribute('aria-label',search.placeholder);
+ filter.setAttribute('aria-label','Filtrar lista');tools.append(search,filter);
+ const rows=el('div'),nav=el('div',undefined,'follow-toolbar');
+ left.append(heading,tools,rows,nav);grid.append(left,right);
+ const board=el('div',undefined,'action-board');
+ board.append(bar,tabs,stats,intro,grid,report);container.append(board);
+ let products=false,page=0;
+ const pageSize=25;
+ function switchTab(index,option=0){
+  products=index===1;
+  [...tabs.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(index===i)));
+  stats.hidden=index!==0;intro.hidden=!products;grid.hidden=index===2;report.hidden=index!==2;
+  if(index===2){
+   if(!report.hasChildNodes())renderResults(report,items,state);
+   return;
+  }
+  search.value='';
+  filter.replaceChildren();
+  (products?queueFilters:taskFilters).forEach(([label],i)=>{
+   const o=el('option',label);o.value=i;filter.append(o);
+  });
+  filter.selectedIndex=option;
+  reset();
+ }
+ ['Minhas ações','Conferir produtos','Resultados'].forEach((label,i)=>{
+  const tab=btn(label,()=>switchTab(i));
+  if(i<2)tab.append(el('b',i?queue.length:tasks.filter(taskFilters[0][1]).length));
+  tabs.append(tab);
+ });
+ taskFilters.slice(1,5).forEach(([label,test,color,symbol],i)=>{
+  const b=btn('',()=>switchTab(0,i+1)),icon=el('span',symbol,color),caption=el('span',label);
+  icon.setAttribute('aria-hidden','true');
+  caption.append(el('strong',tasks.filter(test).length));b.append(icon,caption);stats.append(b);
+ });
+
+ function details(panel,record,item){
+  const afterSave=async()=>{panel.closest('dialog')?.close();await refresh();};
+  panel.replaceChildren();
+  if(!panel.closest('dialog'))panel.append(el('small',products?'Conferência':'Detalhes da ação'));
+  if(products){
+   panel.append(el('h2',item.produto_nome),el('p',record.reason),productInfo(item));
+   const existing=openByItem.get(item.id);
+   if(existing){
+    panel.append(el('h3','Ação aberta'),el('p',existing.titulo+' · '+owner(existing)+' · '+formatDate(existing.prazo)));
+    panel.append(btn('Ver ação existente',()=>{
+     panel.closest('dialog')?.close();
+     switchTab(0,5);
+     page=Math.floor(tasks.filter(isOpen).indexOf(existing)/pageSize);
+     draw(existing);
+     rows.querySelector('[aria-pressed=true]')?.scrollIntoView?.({block:'nearest'});
+    }));
+   }else if(state.pode_criar){
+    panel.append(primary('Planejar ação',()=>taskForm(loja,state,items,afterSave,item)));
+   }
+   panel.append(btn('Ver acompanhamento',()=>openItemFollow(item,profile,afterSave,{returnToBoard:true})));
+   return;
+  }
+  const t=record;
+  panel.append(el('h2',t.titulo),el('p',[owner(t),t.tipo,'Prazo '+formatDate(t.prazo),statusLabel(t.estado)].filter(Boolean).join(' · ')));
+  if(item)panel.append(productInfo(item));
+  else panel.append(el('p',t.item_id?'Produto indisponível':'Ação geral da loja'));
+  panel.append(el('h3','O que fazer'),el('p',t.descricao||t.tipo||t.titulo));
+  if(t.concluido_em)panel.append(el('p','Concluída em '+formatTimestamp(t.concluido_em)));
+  if(t.resultado)panel.append(el('h3','Último registro'),el('p',t.resultado));
+  taskControls(panel,t,state,afterSave);
+ }
+
+ function draw(target){
+  const [label,test]=(products?queueFilters:taskFilters)[filter.selectedIndex];
+  title.textContent=products?'Produtos a conferir':filter.selectedIndex?label:'Por ordem de prazo';
+  [...stats.children].forEach((b,i)=>b.setAttribute('aria-pressed',String(i+1===filter.selectedIndex)));
+  const getItem=r=>products?r.item:byId.get(r.item_id);
+  const term=fold(search.value);
+  const list=(products?queue:tasks).filter(test).filter(r=>{
+   if(!term)return true;
+   const item=getItem(r);
+   return fold([r.titulo,item?.produto_nome,item?.lote_fisico,item?.localizacao,products?'':owner(r)].join(' ')).includes(term);
+  });
+  count.textContent=list.length+(products?(list.length===1?' produto':' produtos'):(list.length===1?' ação':' ações'));
+  rows.replaceChildren();nav.replaceChildren();right.replaceChildren();
+  right.hidden=!list.length;
+  if(!list.length){
+   rows.append(el('p',term?'Nenhum resultado para esta busca.':products?'Nenhum produto neste filtro.':'Nenhuma ação neste filtro.','action-intro'));
+   if(!products&&queue.length)rows.append(btn('Conferir produtos',()=>switchTab(1)));
+   return;
+  }
+  for(const r of list.slice(page*pageSize,(page+1)*pageSize)){
+   const item=getItem(r),card=btn('',()=>select(true));
+   card.className='action-row';
+   const line=el('span',undefined,'follow-toolbar');
+   const color=products?(r.days<=0?'red':'blue'):!isOpen(r)?'green':r.prazo<today?'red':r.prazo===today?'gold':'blue';
+   const date=products?'Validade '+formatDate(item.data_vencimento):!isOpen(r)?'Prazo '+formatDate(r.prazo):
+    r.prazo===today?'Prazo hoje':(r.prazo<today?'Atrasada · ':'Prazo ')+formatDate(r.prazo);
+   line.append(el('b',date,color),el('small',products?(r.taskOpen?'Ação aberta':'Sem ação aberta'):
+    (mine(r)?'':owner(r)+' · ')+statusLabel(r.estado)));
+   card.append(line,el('strong',products?item.produto_nome:r.titulo));
+   if(item){
+    card.append(el('span',(products?item.quantidade+' un.':item.produto_nome)+' · Lote '+(item.lote_fisico||'não informado')),
+     el('small',item.localizacao||'Local não informado'));
+   }else card.append(el('span',r.item_id?'Produto indisponível':'Ação geral da loja'));
+   if(products)card.append(el('small',r.reason));
+   rows.append(card);
+   function select(clicked){
+    for(const b of rows.children)b.setAttribute('aria-pressed',String(b===card));
+    details(right,r,item);
+    if(clicked&&window.matchMedia?.('(max-width: 900px)').matches){
+     const d=modal(products?'Conferir produto':'Acompanhar ação');
+     const panel=el('div',undefined,'action-detail');
+     d.append(panel);details(panel,r,item);
+    }
+   }
+   if(target===r)select(true);
+   else if(!target&&rows.children.length===1)select(false);
+   else card.setAttribute('aria-pressed','false');
+  }
+  if(list.length>pageSize){
+   const prev=btn('Anterior',()=>{page--;draw();heading.scrollIntoView?.();});
+   const next=btn('Próxima',()=>{page++;draw();heading.scrollIntoView?.();});
+   prev.disabled=!page;next.disabled=(page+1)*pageSize>=list.length;
+   nav.append(prev,el('small','Página '+(page+1)+' de '+Math.ceil(list.length/pageSize)),next);
+  }
+ }
+ function reset(){page=0;draw();}
+ search.oninput=filter.onchange=reset;
+ switchTab(0);
 }

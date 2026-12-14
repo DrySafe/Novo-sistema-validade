@@ -768,7 +768,7 @@ function updateActionPermissions() {
   document.getElementById('nav-item-equipe').classList.toggle('hidden', !p.equipe);
   document.getElementById('tab-btn-gestao-loja').classList.toggle('hidden', !p.editarLoja);
   document.getElementById('tab-btn-gestao-loja').textContent=accessContext&&isCompanyManager(accessContext)?'Editar dados da loja':'Solicitar alteração da loja';
-  document.querySelector('.report-menu')?.classList.toggle('hidden',['notificacoes','equipe'].includes(currentSector));
+  document.querySelector('.report-menu')?.classList.toggle('hidden',['notificacoes','equipe','acompanhamento'].includes(currentSector));
   document.getElementById('tab-btn-nova-loja').classList.toggle('hidden', !p.criarLoja);
   const admin = ['administrador', 'admin'].includes(currentProfile?.funcao);
   for (const option of document.querySelectorAll('#emp-role option, #edit-user-role option')) option.disabled = !admin && option.value !== 'operador';
