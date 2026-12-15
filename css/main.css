@@ -59,3 +59,38 @@ body:has(.modal.active), body:has(dialog[open]) { overflow: hidden; }
 @media(prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; scroll-behavior: auto !important; }
 }
+
+/* Lembrete fora do fluxo da página, sem mover o conteúdo nem tomar foco. */
+.refresh-reminder {
+  position: fixed;
+  z-index: 120;
+  inset: max(6px, env(safe-area-inset-top)) max(8px, env(safe-area-inset-right)) auto auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  max-width: calc(100vw - 16px);
+  padding: 3px 4px 3px 12px;
+  border: 1px solid var(--border);
+  border-radius: 12px;
+  background: var(--surface);
+  color: var(--text-main);
+  box-shadow: var(--shadow-md);
+  font-size: 13px;
+  line-height: 1.25;
+}
+.refresh-reminder button {
+  min-height: 36px;
+  min-width: 36px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--primary-light);
+  color: var(--primary);
+  font-weight: 650;
+  padding: 0 10px;
+}
+.refresh-reminder button:last-child { background: transparent; color: var(--text-muted); font-size: 20px; }
+.refresh-reminder button:hover { background: var(--surface-panel); }
+body:has(.modal.active, .access-create[open]) .refresh-reminder { display: none; }
+@media (pointer: coarse) {
+  .refresh-reminder button { min-height: 44px; min-width: 44px; }
+}

@@ -1,3 +1,4 @@
+import {registerLotRefresh} from './refreshReminder.js';
 import {itemValueCents,formatValue,lotValueLabel,companyCodes} from './stockValue.js';
 import { expiryStatus, watchCalendarDay } from './expiryStatus.js';
 import { lifecycleService } from './lifecycleService.js';
@@ -169,6 +170,7 @@ function openLot(code, initialItems, profile, refresh, options) {
     local.value = [...local.options].some(o => o.value === selected) ? selected : '';
   };
   const refreshLot = async () => {
+    const { scrollTop, scrollLeft } = scroll;
     const snapshot = await refresh();
     if (!modal.isConnected) return;
     if (snapshot?.itens) {
@@ -177,6 +179,8 @@ function openLot(code, initialItems, profile, refresh, options) {
       updateLocals();
     }
     render();
+    scroll.scrollTop = scrollTop;
+    scroll.scrollLeft = scrollLeft;
   };
   const render = () => {
     const today = hojeBrasil(), timings = new Map(items.map(i => [i, expiryStatus(i, today)]));
@@ -225,7 +229,9 @@ function openLot(code, initialItems, profile, refresh, options) {
   };
   search.addEventListener('input', () => { page = 1; render(); scroll.scrollTop = 0; });
   for (const el of [urgency, band, local, order, size, pending]) el.addEventListener('change', () => { page = 1; render(); scroll.scrollTop = 0; });
-  updateLocals(); render(); watchCalendarDay(modal, render);
+  updateLocals(); render();
+  registerLotRefresh(modal, refreshLot);
+  watchCalendarDay(modal, render);
 }
 
 export function renderItens(items, container, profile, refresh, options = {}) {
@@ -236,7 +242,8 @@ export function renderItens(items, container, profile, refresh, options = {}) {
   const search = node('input'); search.type = 'search'; search.placeholder = 'Buscar lote, produto ou EAN'; search.setAttribute('aria-label', 'Buscar lotes');
   const list = node('div', undefined, 'vs-lot-grid');
   const footer = node('div', undefined, 'vs-pagination');
-  let page = 1;
+  search.value = options.lotView?.search || '';
+  let page = options.lotView?.page || 1;
   const count = node('span'); count.setAttribute('role', 'status');
   const previous = button('Anterior', () => { page--; render(); });
   const next = button('Próxima', () => { page++; render(); });
@@ -246,6 +253,7 @@ export function renderItens(items, container, profile, refresh, options = {}) {
     const term = normalize(search.value.trim());
     const selected = [...groups].filter(([code, lot]) => !term || normalize(code).includes(term) || lot.some(i => itemSearch(i).includes(term)));
     const pages = Math.max(1, Math.ceil(selected.length / 12)); page = Math.min(Math.max(1, page), pages);
+    container.dataset.page = String(page);
     list.replaceChildren();
     for (const [code, lot] of selected.slice((page - 1) * 12, page * 12)) {
       const card = node('article', undefined, 'vs-card vs-lot-card');
@@ -269,7 +277,7 @@ export function renderItens(items, container, profile, refresh, options = {}) {
   search.addEventListener('input', () => { page = 1; render(); }); render(); watchCalendarDay(container, render);
 }
 
-export function renderPainel(snapshot, container, profile, refresh) {
+export function renderPainel(snapshot, container, profile, refresh, lotView) {
   container.replaceChildren();
   const active = snapshot.itens.filter(i => i.tipo === 'VAL' && !i.vencido_em && i.status === 'ativo' && i.quantidade > 0);
   const overview = node('div', undefined, 'vs-overview');
@@ -303,9 +311,10 @@ export function renderPainel(snapshot, container, profile, refresh) {
     const codes = new Set(selected.map(i => i.origem_codigo));
     const lotItems = active.filter(i => codes.has(i.origem_codigo));
     renderItens(lotItems, list, profile, refresh, {
+      lotView,
       pendingOnly: filter.value === 'pendentes',
       selectItems: items => items.filter(i => i.tipo === 'VAL' && !i.vencido_em && i.status === 'ativo' && i.quantidade > 0)
     });
   };
-  filter.onchange = () => { panelFilters.set(container, { store, value: filter.value }); render(); }; render();
+  filter.onchange = () => { lotView = undefined; panelFilters.set(container, { store, value: filter.value }); render(); }; render();
 }

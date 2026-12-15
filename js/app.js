@@ -1,3 +1,4 @@
+import {createRefreshReminder} from './refreshReminder.js';
 import {renderNotifications,setNotificationCount} from './notificationsUI.js';
 import {notificationService} from './notificationService.js';
 import {beginLoading,finishBoot,showSectionLoading,finishSectionLoading} from './loading.js';
@@ -38,6 +39,10 @@ document.addEventListener('DOMContentLoaded', () => {
   loginScreen = document.getElementById('login-screen');
   appScreen = document.getElementById('app-screen');
 
+  reminder = createRefreshReminder(document, () =>
+    Boolean(currentProfile && accessContext && !accessContext.dono_app && !accessContext.senha_inicial &&
+      !refreshing && !appScreen.classList.contains('hidden') && !document.querySelector('.access-create[open]')),
+    loadSectorData);
   setupEvents();
   initializeLayout();
   checkSession().finally(()=>finishBoot());
@@ -673,6 +678,7 @@ function setupEvents() {
 
 let loadVersion = 0;
 let refreshing = false;
+let reminder;
 async function loadSectorData() {
   if(!currentProfile||!accessContext||accessContext.dono_app||accessContext.senha_inicial)return;
   const version = ++loadVersion;
@@ -691,6 +697,12 @@ async function loadSectorData() {
   cycles?.classList.toggle('hidden', sector !== 'ciclos');
   cards?.classList.toggle('hidden', sector === 'ciclos');
   if (!container) return;
+  reminder?.stop();
+  const lotList = sameView && container.querySelector('.vs-lots');
+  const lotView = lotList ? {
+    search: lotList.querySelector('input[type=search]')?.value || '',
+    page: Number(lotList.dataset.page) || 1
+  } : undefined;
   currentData = [];
   showSectionLoading(container);
   refreshing = true;
@@ -716,28 +728,25 @@ async function loadSectorData() {
       await renderFollowup(snapshot, container, currentProfile, loadSectorData, loja, () => version === loadVersion);
     } else if (sector === 'ciclos') {
       currentData = snapshot.itens; // Relatório inclui concluídos e transferidos.
-      renderPainel(snapshot, container, currentProfile, loadSectorData);
+      renderPainel(snapshot, container, currentProfile, loadSectorData, lotView);
     } else {
       currentData = snapshot.itens.filter(i => {
         if (sector === 'validade') return i.tipo === 'VAL';
         if (sector === 'vencidos') return Boolean(i.vencido_em);
         return i.tipo === (sector === 'avarias' ? 'AV' : 'USO');
       });
-      renderSectorItems(currentData, container, sector, loja);
+      renderSectorItems(currentData, container, sector, loja, lotView);
     }
     currentCycle = await cycleService.getOrCreateActiveCycle(loja);
     if (version === loadVersion) updateCycleTopbarDisplay();
     return snapshot;
   } catch (err) {
     if (version === loadVersion) container.textContent = 'Erro ao carregar: ' + err.message;
-  } finally { if (version === loadVersion) { refreshing = false; finishSectionLoading(container); viewport.scrollTop = scrollTop; } }
+  } finally { if (version === loadVersion) { refreshing = false; reminder?.reset(); finishSectionLoading(container); viewport.scrollTop = scrollTop; } }
 }
-// Atualiza pendências após mudanças de dia/rodada, sem fechar uma operação em andamento.
-setInterval(() => {
-  if (currentProfile && !refreshing && !document.hidden && !document.querySelector('dialog[open], .modal.active') && currentSector !== 'equipe') loadSectorData();
-}, 60000);
 
 function showLoginScreen() {
+  reminder?.stop();
   loadVersion++;refreshing=false;currentData=[];currentCycle=null;
   document.getElementById('btn-company-team')?.classList.add('hidden');
   document.getElementById('btn-notifications')?.classList.add('hidden');
@@ -774,7 +783,7 @@ function updateActionPermissions() {
   for (const option of document.querySelectorAll('#emp-role option, #edit-user-role option')) option.disabled = !admin && option.value !== 'operador';
 }
 const sectorFilters = new Map();
-function renderSectorItems(items, container, sector, loja) {
+function renderSectorItems(items, container, sector, loja, lotView) {
   container.replaceChildren();
   container.className = '';
   const filter = document.createElement('select');
@@ -795,9 +804,9 @@ function renderSectorItems(items, container, sector, loja) {
     return active && (sector !== 'validade' || !i.vencido_em);
   });
   const render = () => renderItens(selectItems(items), list, currentProfile, loadSectorData, {
-    groupBy: sector === 'vencidos' ? 'vencidos' : 'origem', selectItems
+    groupBy: sector === 'vencidos' ? 'vencidos' : 'origem', selectItems, lotView
   });
-  filter.onchange = () => { sectorFilters.set(key, filter.value); render(); }; render();
+  filter.onchange = () => { lotView = undefined; sectorFilters.set(key, filter.value); render(); }; render();
 }
 
 async function refreshNotificationCount(){
