@@ -1,3 +1,4 @@
+import { renderItemHistory } from './itemHistory.js';
 import {registerLotRefresh} from './refreshReminder.js';
 import {itemValueCents,formatValue,lotValueLabel,companyCodes} from './stockValue.js';
 import { expiryStatus, watchCalendarDay } from './expiryStatus.js';
@@ -5,7 +6,7 @@ import { lifecycleService } from './lifecycleService.js';
 import * as reportService from './lifecycleReports.js';
 import { permissionsFor } from './permissions.js';
 import { openItemFollow } from './followupUI.js';
-import { formatDate as date, formatTimestamp, responsible, roundLabel, hojeBrasil } from './lifecycleRules.js';
+import { formatDate as date, formatTimestamp, responsible, hojeBrasil } from './lifecycleRules.js';
 
 function node(tag, text, cls) {
   const el = document.createElement(tag);
@@ -91,14 +92,9 @@ function editar(item, mode, refresh) {
 }
 
 function historico(item, profile) {
-  const modal = dialog('Histórico — ' + item.produto_nome);
-  modal.append(node('p', `Origem: ${item.origem_codigo} | Lote físico: ${item.lote_fisico || 'Não registrado'} | Local: ${item.localizacao || 'Não informado'} | Entrada: ${date(item.entrada_em)} | Dias até vencer na entrada: ${item.dias_entrada ?? 'Não disponível'}`));
-  modal.append(node('p', `Quantidade inicial: ${item.quantidade_inicial ?? 'Não disponível'} | Preço inicial: ${money(item.preco_inicial)} | Saldo atual: ${item.quantidade}`));
-  if (item.legado) modal.append(node('p', 'Registro anterior à implantação: preços e quantidades históricos ausentes não foram reconstruídos.'));
-  if (item.vencido_em) modal.append(node('p', `Vencidos: ${item.lote_vencidos} | Transferência: ${date(item.vencido_em)} | Saldo transferido: ${item.saldo_vencimento}`));
-  const list = node('ol');
-  for (const e of item.eventos) list.append(node('li', `${new Date(e.ocorrido_em).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' })} — ${e.tipo} | Faixa ${e.faixa || 'Não se aplica'} | Rodada ${roundLabel(e)} | Saldo ${e.saldo_anterior} → ${e.saldo_novo} | Preço ${money(e.preco_anterior)} → ${money(e.preco_novo)} | TOTVS: ${e.referencia_totvs || 'Não informado'} | ${e.motivo} | Responsável: ${responsible(e)}`));
-  modal.append(list, button('Excel do histórico', async () => {try{await reportService.exportLifecycleExcel([item],profile);}catch(e){alert(e.message);}}), button('PDF resumido do item', () => reportService.exportLifecyclePDF([item], profile)));
+  const modal = dialog('Histórico e justificativas');
+  renderItemHistory(modal,item);
+  modal.append(button('Excel do histórico', async () => {try{await reportService.exportLifecycleExcel([item],profile);}catch(e){alert(e.message);}}), button('PDF resumido do item', () => reportService.exportLifecyclePDF([item], profile)));
 }
 
 const normalize = value => String(value || '').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
@@ -119,7 +115,7 @@ function itemActions(item, profile, refresh) {
     if (permissions.movimentacao) action('Movimentar', 'Movimentar', () => editar(item, 'MOVIMENTACAO', refresh));
   }
   if (permissions.correcao && ['ativo', 'esgotado'].includes(item.status)) action('Corrigir', 'Corrigir quantidade', () => editar(item, 'Correção', refresh));
-  action('Histórico', 'Histórico', () => historico(item, profile));
+  action('Histórico', 'Histórico', () => historico(item, profile), correctionsOf(item).length > 0);
   action('Acompanhar', 'Acompanhar ações e posição', () => openItemFollow(item, profile, refresh));
   return actions;
 }

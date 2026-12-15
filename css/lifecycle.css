@@ -328,3 +328,27 @@ body:has(#app-screen:not(.hidden)) .public-footer { display: none; }
 .action-board .follow-section .form-group { margin:0; }
 .action-board .follow-section .follow-toolbar { align-items:end; }
 .action-board .follow-section [role=alert] { color:var(--danger); margin-top:10px; }
+
+/* Histórico compartilhado pela tabela do lote e pela central de notificações */
+.item-history { margin:18px 0; overflow-wrap:anywhere; }
+.item-history h3 { font-size:18px; margin-top:18px; }
+.item-history h4 { font-size:16px; }
+.item-history p { margin:6px 0 12px; }
+.item-history summary { cursor:pointer; color:var(--primary); font-weight:600; padding:12px 0; font-size:14px; }
+.item-history dl { display:grid; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr); gap:9px; margin:4px 0 12px; font-size:14px; }
+.item-history dt { color:var(--text-muted); }
+.item-history dd { margin:0; text-align:right; }
+.history-event { border:1px solid var(--border); border-radius:13px; padding:16px; margin:12px 0; background:var(--surface-panel); }
+.history-event.history-featured { border-color:var(--primary); background:var(--primary-light); }
+.history-featured h4 { color:var(--primary); }
+.history-balance { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin:14px 0 18px; }
+.history-balance div { display:grid; gap:4px; padding:12px; border-radius:10px; background:var(--surface); font-size:13px; color:var(--text-muted); }
+.history-balance strong { color:var(--text-main); font-size:21px; }
+.history-event .history-reason { white-space:pre-wrap; color:var(--text-main); font-size:15px; line-height:1.55; }
+.history-event summary { border-top:1px solid var(--border); padding-bottom:2px; }
+.item-history .history-warning { color:var(--warning); }
+@media(max-width:480px) {
+ .history-event { padding:12px; }
+ .history-balance div { padding:9px; }
+ .notification-actions .btn { flex:1 1 auto; }
+}
